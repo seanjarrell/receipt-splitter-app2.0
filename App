@@ -1,0 +1,1004 @@
+import streamlit as st
+import cv2
+import numpy as np
+from PIL import Image
+import io
+import re
+import json
+import openpyxl
+from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+from openpyxl.utils import get_column_letter
+import datetime
+
+st.set_page_config(
+    page_title="ReceiptIQ · FIN4901",
+    page_icon="🧾",
+    layout="wide",
+    initial_sidebar_state="collapsed"
+)
+
+st.markdown("""
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:wght@300;400;500&display=swap');
+
+/* ── Root Variables ── */
+:root {
+    --bg:        #0a0c10;
+    --surface:   #111318;
+    --surface2:  #181c24;
+    --border:    #1f2433;
+    --accent:    #00d4aa;
+    --accent2:   #7c6fff;
+    --warn:      #ffb347;
+    --danger:    #ff5c5c;
+    --text:      #e8eaf0;
+    --muted:     #6b7280;
+    --radius:    12px;
+}
+
+/* ── Base ── */
+html, body, [data-testid="stAppViewContainer"] {
+    background: var(--bg) !important;
+    color: var(--text) !important;
+    font-family: 'DM Mono', monospace;
+}
+
+[data-testid="stSidebar"] { background: var(--surface) !important; }
+
+/* ── Hide Streamlit chrome ── */
+#MainMenu, footer, header { visibility: hidden; }
+[data-testid="stDecoration"] { display: none; }
+
+/* ── Typography ── */
+h1, h2, h3, h4 { font-family: 'Syne', sans-serif !important; }
+
+/* ── Hero Header ── */
+.hero {
+    background: linear-gradient(135deg, #0f1520 0%, #111827 50%, #0d1117 100%);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 2.5rem 3rem;
+    margin-bottom: 2rem;
+    position: relative;
+    overflow: hidden;
+}
+.hero::before {
+    content: '';
+    position: absolute;
+    top: -50%;
+    right: -10%;
+    width: 400px;
+    height: 400px;
+    background: radial-gradient(circle, rgba(0,212,170,0.08) 0%, transparent 70%);
+    pointer-events: none;
+}
+.hero-title {
+    font-family: 'Syne', sans-serif;
+    font-size: 2.8rem;
+    font-weight: 800;
+    background: linear-gradient(90deg, #00d4aa, #7c6fff);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    margin: 0 0 0.4rem 0;
+    line-height: 1.1;
+}
+.hero-sub {
+    color: var(--muted);
+    font-size: 0.95rem;
+    margin: 0;
+    letter-spacing: 0.05em;
+}
+.hero-badge {
+    display: inline-block;
+    background: rgba(0,212,170,0.1);
+    border: 1px solid rgba(0,212,170,0.3);
+    color: var(--accent);
+    font-size: 0.72rem;
+    font-weight: 500;
+    padding: 0.25rem 0.75rem;
+    border-radius: 100px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin-bottom: 0.75rem;
+}
+
+/* ── Cards ── */
+.card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1.5rem;
+    margin-bottom: 1rem;
+}
+.card-accent { border-left: 3px solid var(--accent); }
+.card-warn   { border-left: 3px solid var(--warn);   }
+.card-danger { border-left: 3px solid var(--danger);  }
+
+/* ── Stat Pills ── */
+.stat-row { display: flex; gap: 1rem; flex-wrap: wrap; margin: 1.5rem 0; }
+.stat-pill {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 0.9rem 1.4rem;
+    flex: 1;
+    min-width: 120px;
+    text-align: center;
+}
+.stat-pill .val {
+    font-family: 'Syne', sans-serif;
+    font-size: 1.6rem;
+    font-weight: 700;
+    color: var(--accent);
+    display: block;
+}
+.stat-pill .lbl {
+    font-size: 0.7rem;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}
+
+/* ── Receipt Result Card ── */
+.receipt-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 1.5rem;
+    margin: 1.5rem 0;
+    position: relative;
+}
+.receipt-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 3px;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    border-radius: 16px 16px 0 0;
+}
+.receipt-number {
+    font-family: 'Syne', sans-serif;
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: var(--accent);
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    margin-bottom: 0.25rem;
+}
+.receipt-title {
+    font-family: 'Syne', sans-serif;
+    font-size: 1.4rem;
+    font-weight: 700;
+    color: var(--text);
+    margin-bottom: 0.2rem;
+}
+.receipt-meta {
+    color: var(--muted);
+    font-size: 0.82rem;
+    margin-bottom: 1rem;
+}
+
+/* ── Line Items Table ── */
+.items-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.82rem;
+    margin: 1rem 0;
+}
+.items-table th {
+    background: var(--surface2);
+    color: var(--muted);
+    text-transform: uppercase;
+    font-size: 0.65rem;
+    letter-spacing: 0.1em;
+    padding: 0.5rem 0.75rem;
+    text-align: left;
+    font-family: 'Syne', sans-serif;
+}
+.items-table td {
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--border);
+    color: var(--text);
+}
+.items-table tr:last-child td { border-bottom: none; }
+.items-table .price { text-align: right; color: var(--accent); font-weight: 500; }
+.items-table .total-row td { 
+    font-weight: 600; 
+    color: var(--accent);
+    border-top: 1px solid var(--accent);
+    font-family: 'Syne', sans-serif;
+}
+
+/* ── Analysis Card ── */
+.analysis-header {
+    font-family: 'Syne', sans-serif;
+    font-size: 1.2rem;
+    font-weight: 700;
+    color: var(--accent2);
+    margin-bottom: 1rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+.best-price-row {
+    background: rgba(0,212,170,0.05);
+    border: 1px solid rgba(0,212,170,0.15);
+    border-radius: 8px;
+    padding: 0.75rem 1rem;
+    margin: 0.4rem 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.85rem;
+}
+.best-price-row .item-name { color: var(--text); }
+.best-price-row .best-store { color: var(--muted); font-size: 0.75rem; }
+.best-price-row .price { color: var(--accent); font-weight: 600; }
+
+/* ── Buttons ── */
+.stButton > button {
+    background: linear-gradient(135deg, var(--accent), #00b890) !important;
+    color: #000 !important;
+    font-family: 'Syne', sans-serif !important;
+    font-weight: 700 !important;
+    font-size: 0.9rem !important;
+    border: none !important;
+    border-radius: 10px !important;
+    padding: 0.75rem 1.5rem !important;
+    width: 100%;
+    height: auto !important;
+    letter-spacing: 0.04em !important;
+    transition: opacity 0.2s !important;
+}
+.stButton > button:hover { opacity: 0.88 !important; }
+
+/* ── Download button variant ── */
+[data-testid="stDownloadButton"] > button {
+    background: var(--surface2) !important;
+    color: var(--accent) !important;
+    border: 1px solid rgba(0,212,170,0.35) !important;
+    font-family: 'Syne', sans-serif !important;
+    font-weight: 600 !important;
+    border-radius: 10px !important;
+    width: 100%;
+    height: auto !important;
+}
+
+/* ── File Uploader ── */
+[data-testid="stFileUploader"] {
+    background: var(--surface2);
+    border: 2px dashed var(--border);
+    border-radius: var(--radius);
+    transition: border-color 0.2s;
+}
+[data-testid="stFileUploader"]:hover {
+    border-color: var(--accent);
+}
+
+/* ── Camera ── */
+[data-testid="stCameraInput"] {
+    border-radius: var(--radius);
+    overflow: hidden;
+}
+[data-testid="stCameraInput"] > div {
+    background: var(--surface2) !important;
+    border: 2px solid var(--border) !important;
+    border-radius: var(--radius) !important;
+}
+
+/* ── Tabs ── */
+[data-baseweb="tab-list"] {
+    background: var(--surface2) !important;
+    border-radius: 10px !important;
+    padding: 4px !important;
+    border: 1px solid var(--border) !important;
+    gap: 4px !important;
+}
+[data-baseweb="tab"] {
+    background: transparent !important;
+    border-radius: 8px !important;
+    color: var(--muted) !important;
+    font-family: 'Syne', sans-serif !important;
+    font-weight: 600 !important;
+    font-size: 0.85rem !important;
+}
+[aria-selected="true"][data-baseweb="tab"] {
+    background: var(--surface) !important;
+    color: var(--accent) !important;
+}
+
+/* ── Expander ── */
+[data-testid="stExpander"] {
+    background: var(--surface2) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: var(--radius) !important;
+}
+
+/* ── Alerts ── */
+[data-testid="stAlert"] {
+    border-radius: var(--radius) !important;
+    font-family: 'DM Mono', monospace !important;
+}
+
+/* ── Spinner ── */
+[data-testid="stSpinner"] { color: var(--accent) !important; }
+
+/* ── Divider ── */
+hr { border-color: var(--border) !important; }
+
+/* ── Caption ── */
+.stCaption { color: var(--muted) !important; font-size: 0.75rem !important; }
+
+/* ── Progress ── */
+.stProgress > div > div {
+    background: linear-gradient(90deg, var(--accent), var(--accent2)) !important;
+    border-radius: 100px !important;
+}
+
+/* ── Accessibility: focus rings ── */
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible {
+    outline: 2px solid var(--accent) !important;
+    outline-offset: 3px !important;
+}
+
+/* ── Input box tip ── */
+.tip-box {
+    background: rgba(124,111,255,0.07);
+    border: 1px solid rgba(124,111,255,0.2);
+    border-radius: 10px;
+    padding: 1rem 1.25rem;
+    font-size: 0.82rem;
+    color: var(--muted);
+    margin: 0.75rem 0;
+    line-height: 1.6;
+}
+.tip-box strong { color: var(--accent2); }
+
+/* ── Mobile ── */
+@media (max-width: 768px) {
+    .hero { padding: 1.5rem; }
+    .hero-title { font-size: 1.8rem; }
+    .stat-row { gap: 0.5rem; }
+    .stat-pill { min-width: 80px; padding: 0.6rem 0.8rem; }
+    .stat-pill .val { font-size: 1.2rem; }
+}
+</style>
+""", unsafe_allow_html=True)
+
+# ─────────────────────────────────────────────
+# MODEL LOADING
+# ─────────────────────────────────────────────
+@st.cache_resource(show_spinner=False)
+def load_ocr():
+    """Load PaddleOCR — fast, accurate, no GPU required."""
+    try:
+        from paddleocr import PaddleOCR
+        ocr = PaddleOCR(use_angle_cls=True, lang='en', show_log=False)
+        return ocr, "paddleocr"
+    except ImportError:
+        pass
+
+    # Fallback: EasyOCR
+    try:
+        import easyocr
+        reader = easyocr.Reader(['en'], gpu=False, verbose=False)
+        return reader, "easyocr"
+    except ImportError:
+        pass
+
+    return None, "none"
+
+@st.cache_resource(show_spinner=False)
+def load_yolo():
+    """Load YOLO model for receipt detection."""
+    try:
+        from ultralytics import YOLO
+        model = YOLO("yolov8n.pt")
+        return model
+    except Exception:
+        return None
+
+# ─────────────────────────────────────────────
+# OCR + PARSING
+# ─────────────────────────────────────────────
+
+def run_ocr(image_pil, ocr_engine, engine_type):
+    """Run OCR and return list of (text, confidence, bbox) tuples."""
+    img_np = np.array(image_pil)
+    lines = []
+
+    if engine_type == "paddleocr":
+        result = ocr_engine.ocr(img_np, cls=True)
+        if result and result[0]:
+            for r in result[0]:
+                bbox, (text, conf) = r
+                lines.append((text.strip(), float(conf), bbox))
+
+    elif engine_type == "easyocr":
+        result = ocr_engine.readtext(img_np)
+        for (bbox, text, conf) in result:
+            lines.append((text.strip(), float(conf), bbox))
+
+    return lines
+
+
+def parse_receipt_lines(ocr_lines):
+    """
+    Parse OCR lines into structured receipt data.
+    Returns dict: store_name, date, items[], total, subtotal, tax
+    """
+    texts = [t for t, c, b in ocr_lines if c > 0.4]
+
+    store_name = "Unknown Store"
+    date_str = None
+    items = []
+    total = None
+    subtotal = None
+    tax = None
+
+    # ── Store name: usually first 1–2 high-confidence lines
+    if texts:
+        store_name = texts[0].title()
+
+    # ── Date patterns
+    date_patterns = [
+        r'\b(\d{1,2}[\/\-\.]\d{1,2}[\/\-\.]\d{2,4})\b',
+        r'\b(\d{4}[\/\-\.]\d{1,2}[\/\-\.]\d{1,2})\b',
+        r'\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2},?\s+\d{4}\b',
+    ]
+    for line in texts:
+        for pat in date_patterns:
+            m = re.search(pat, line, re.IGNORECASE)
+            if m:
+                date_str = m.group(0)
+                break
+        if date_str:
+            break
+
+    # ── Price lines: look for lines with a dollar amount
+    price_re = re.compile(r'\$?\s*(\d+\.\d{2})')
+    skip_keywords = {'total', 'subtotal', 'sub total', 'sub-total', 'tax', 'balance', 'change', 'cash', 'card', 'tip', 'visa', 'mastercard', 'amex'}
+
+    for line in texts:
+        lower = line.lower()
+        prices = price_re.findall(line)
+        if not prices:
+            continue
+        amount = float(prices[-1])
+
+        if any(k in lower for k in ['total', 'balance']):
+            if total is None or amount > total:
+                total = amount
+        elif 'subtotal' in lower or 'sub total' in lower or 'sub-total' in lower:
+            subtotal = amount
+        elif 'tax' in lower:
+            tax = amount
+        elif not any(k in lower for k in skip_keywords):
+            # Extract item name by removing price
+            item_name = price_re.sub('', line).strip().strip('$').strip('-').strip()
+            item_name = re.sub(r'\s{2,}', ' ', item_name).strip()
+            if item_name and len(item_name) > 1:
+                items.append({"name": item_name.title(), "price": amount})
+
+    return {
+        "store_name": store_name,
+        "date": date_str or "Unknown",
+        "items": items,
+        "subtotal": subtotal,
+        "tax": tax,
+        "total": total,
+        "raw_text": texts,
+    }
+
+
+# ─────────────────────────────────────────────
+# RECEIPT DETECTION
+# ─────────────────────────────────────────────
+
+def detect_receipts_contour(image_pil):
+    """
+    Contour-based receipt detection — reliable without custom YOLO training.
+    Returns list of cropped PIL images.
+    """
+    img = np.array(image_pil)
+    gray = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
+    blur = cv2.GaussianBlur(gray, (5, 5), 0)
+    edges = cv2.Canny(blur, 30, 100)
+    dilated = cv2.dilate(edges, np.ones((15, 15), np.uint8), iterations=2)
+
+    contours, _ = cv2.findContours(dilated, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+
+    h, w = img.shape[:2]
+    min_area = (h * w) * 0.04  # At least 4% of image area
+
+    crops = []
+    boxes = []
+    for cnt in contours:
+        area = cv2.contourArea(cnt)
+        if area < min_area:
+            continue
+        x, y, bw, bh = cv2.boundingRect(cnt)
+        # Filter: receipts are taller than wide typically, or close to square
+        aspect = bh / max(bw, 1)
+        if aspect < 0.5 or aspect > 8:
+            continue
+        # Padding
+        pad = 12
+        x1 = max(0, x - pad)
+        y1 = max(0, y - pad)
+        x2 = min(w, x + bw + pad)
+        y2 = min(h, y + bh + pad)
+        crop = image_pil.crop((x1, y1, x2, y2))
+        # Remove near-duplicate boxes (overlap > 80%)
+        duplicate = False
+        for bx in boxes:
+            ox1, oy1, ox2, oy2 = bx
+            inter_w = max(0, min(x2, ox2) - max(x1, ox1))
+            inter_h = max(0, min(y2, oy2) - max(y1, oy1))
+            inter = inter_w * inter_h
+            union = (x2-x1)*(y2-y1) + (ox2-ox1)*(oy2-oy1) - inter
+            if union > 0 and inter / union > 0.7:
+                duplicate = True
+                break
+        if not duplicate:
+            crops.append(crop)
+            boxes.append((x1, y1, x2, y2))
+
+    # If no good contours found, treat whole image as one receipt
+    if not crops:
+        crops = [image_pil]
+
+    return crops
+
+
+# ─────────────────────────────────────────────
+# EXCEL EXPORT
+# ─────────────────────────────────────────────
+
+def build_excel(receipts_data):
+    """
+    Build a formatted Excel workbook from list of parsed receipt dicts.
+    Returns bytes of the .xlsx file.
+    """
+    wb = openpyxl.Workbook()
+
+    # ── Color palette
+    C_HEADER_BG = "001524"
+    C_HEADER_FG = "00D4AA"
+    C_ACCENT_BG = "0D1117"
+    C_ALT_BG    = "111318"
+    C_TOTAL_FG  = "00D4AA"
+    C_WHITE     = "E8EAF0"
+    C_MUTED     = "6B7280"
+
+    def hdr_cell(ws, row, col, value, width=None):
+        c = ws.cell(row=row, column=col, value=value)
+        c.font = Font(bold=True, color=C_HEADER_FG, name="Consolas", size=9)
+        c.fill = PatternFill("solid", fgColor=C_HEADER_BG)
+        c.alignment = Alignment(horizontal="center", vertical="center")
+        thin = Side(style="thin", color="1F2433")
+        c.border = Border(bottom=Side(style="medium", color=C_HEADER_FG))
+        if width:
+            ws.column_dimensions[get_column_letter(col)].width = width
+        return c
+
+    def data_cell(ws, row, col, value, bold=False, color=C_WHITE, fmt=None, align="left", bg=None):
+        c = ws.cell(row=row, column=col, value=value)
+        c.font = Font(bold=bold, color=color, name="Consolas", size=9)
+        c.alignment = Alignment(horizontal=align, vertical="center")
+        if fmt:
+            c.number_format = fmt
+        if bg:
+            c.fill = PatternFill("solid", fgColor=bg)
+        return c
+
+    # ══════════════════════════════════════════
+    # SHEET 1: Summary
+    # ══════════════════════════════════════════
+    ws_sum = wb.active
+    ws_sum.title = "Summary"
+    ws_sum.sheet_view.showGridLines = False
+    ws_sum.row_dimensions[1].height = 32
+    ws_sum.row_dimensions[2].height = 20
+
+    hdr_cell(ws_sum, 1, 1, "RECEIPT SUMMARY · ReceiptIQ", width=6)
+    ws_sum.merge_cells("A1:G1")
+    ws_sum["A1"].font = Font(bold=True, color=C_HEADER_FG, name="Consolas", size=13)
+    ws_sum["A1"].alignment = Alignment(horizontal="left", vertical="center")
+
+    gen_row = 2
+    data_cell(ws_sum, gen_row, 1, f"Generated: {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}", color=C_MUTED)
+    ws_sum.merge_cells(f"A{gen_row}:G{gen_row}")
+
+    # Column headers
+    hdrs = ["#", "Store Name", "Date", "Items", "Subtotal", "Tax", "Total"]
+    widths = [4, 30, 18, 8, 14, 14, 14]
+    for i, (h, w) in enumerate(zip(hdrs, widths), 1):
+        hdr_cell(ws_sum, 4, i, h, width=w)
+
+    grand_total = 0.0
+    for idx, rd in enumerate(receipts_data):
+        r = 5 + idx
+        bg = C_ACCENT_BG if idx % 2 == 0 else C_ALT_BG
+        data_cell(ws_sum, r, 1, idx + 1, align="center", bg=bg, color=C_MUTED)
+        data_cell(ws_sum, r, 2, rd["store_name"], bg=bg)
+        data_cell(ws_sum, r, 3, rd["date"], bg=bg, color=C_MUTED)
+        data_cell(ws_sum, r, 4, len(rd["items"]), align="center", bg=bg, color=C_MUTED)
+        sub = rd["subtotal"] or ""
+        tax = rd["tax"] or ""
+        tot = rd["total"] or ""
+        data_cell(ws_sum, r, 5, sub, fmt='$#,##0.00', align="right", bg=bg, color=C_MUTED)
+        data_cell(ws_sum, r, 6, tax, fmt='$#,##0.00', align="right", bg=bg, color=C_MUTED)
+        data_cell(ws_sum, r, 7, tot, fmt='$#,##0.00', align="right", bg=bg, bold=True, color=C_TOTAL_FG)
+        if isinstance(tot, (int, float)):
+            grand_total += tot
+
+    # Grand total row
+    tr = 5 + len(receipts_data)
+    ws_sum.row_dimensions[tr].height = 22
+    for col in range(1, 8):
+        ws_sum.cell(row=tr, column=col).fill = PatternFill("solid", fgColor="001A14")
+    data_cell(ws_sum, tr, 1, "TOTAL", bold=True, color=C_HEADER_FG, bg="001A14")
+    ws_sum.merge_cells(f"A{tr}:F{tr}")
+    ws_sum["A{0}".format(tr)].alignment = Alignment(horizontal="right")
+    data_cell(ws_sum, tr, 7, grand_total, fmt='$#,##0.00', align="right", bold=True, color=C_HEADER_FG, bg="001A14")
+
+    # ══════════════════════════════════════════
+    # SHEET 2: Line Items
+    # ══════════════════════════════════════════
+    ws_items = wb.create_sheet("Line Items")
+    ws_items.sheet_view.showGridLines = False
+    ws_items.row_dimensions[1].height = 28
+
+    hdr_cell(ws_items, 1, 1, "ALL LINE ITEMS", width=4)
+    ws_items.merge_cells("A1:E1")
+    ws_items["A1"].font = Font(bold=True, color=C_HEADER_FG, name="Consolas", size=11)
+
+    item_hdrs = ["Receipt #", "Store", "Date", "Item", "Price"]
+    item_widths = [10, 28, 16, 40, 14]
+    for i, (h, w) in enumerate(zip(item_hdrs, item_widths), 1):
+        hdr_cell(ws_items, 3, i, h, width=w)
+
+    row = 4
+    for idx, rd in enumerate(receipts_data):
+        for item in rd["items"]:
+            bg = C_ACCENT_BG if idx % 2 == 0 else C_ALT_BG
+            data_cell(ws_items, row, 1, idx + 1, align="center", bg=bg, color=C_MUTED)
+            data_cell(ws_items, row, 2, rd["store_name"], bg=bg)
+            data_cell(ws_items, row, 3, rd["date"], bg=bg, color=C_MUTED)
+            data_cell(ws_items, row, 4, item["name"], bg=bg)
+            data_cell(ws_items, row, 5, item["price"], fmt='$#,##0.00', align="right", bold=True, color=C_TOTAL_FG, bg=bg)
+            row += 1
+
+    # ══════════════════════════════════════════
+    # SHEET 3: Price Comparison
+    # ══════════════════════════════════════════
+    ws_cmp = wb.create_sheet("Price Comparison")
+    ws_cmp.sheet_view.showGridLines = False
+    ws_cmp.row_dimensions[1].height = 28
+
+    hdr_cell(ws_cmp, 1, 1, "PRICE COMPARISON — BEST DEALS", width=40)
+    ws_cmp.merge_cells("A1:D1")
+    ws_cmp["A1"].font = Font(bold=True, color=C_HEADER_FG, name="Consolas", size=11)
+
+    # Find duplicate items across receipts
+    item_map = {}
+    for rd in receipts_data:
+        for item in rd["items"]:
+            key = item["name"].lower().strip()
+            if key not in item_map:
+                item_map[key] = []
+            item_map[key].append({
+                "store": rd["store_name"],
+                "date": rd["date"],
+                "price": item["price"]
+            })
+
+    duplicates = {k: v for k, v in item_map.items() if len(v) > 1}
+
+    cmp_hdrs = ["Item", "Store", "Date", "Price"]
+    cmp_widths = [40, 28, 16, 14]
+    for i, (h, w) in enumerate(zip(cmp_hdrs, cmp_widths), 1):
+        hdr_cell(ws_cmp, 3, i, h, width=w)
+
+    if duplicates:
+        row = 4
+        for item_name, entries in duplicates.items():
+            best_price = min(e["price"] for e in entries)
+            for entry in sorted(entries, key=lambda x: x["price"]):
+                is_best = entry["price"] == best_price
+                bg = "001A14" if is_best else C_ACCENT_BG
+                color = C_TOTAL_FG if is_best else C_WHITE
+                data_cell(ws_cmp, row, 1, item_name.title() + (" ★ BEST" if is_best else ""), bg=bg, bold=is_best, color=color)
+                data_cell(ws_cmp, row, 2, entry["store"], bg=bg, color=color)
+                data_cell(ws_cmp, row, 3, entry["date"], bg=bg, color=C_MUTED)
+                data_cell(ws_cmp, row, 4, entry["price"], fmt='$#,##0.00', align="right", bold=is_best, color=color, bg=bg)
+                row += 1
+    else:
+        data_cell(ws_cmp, 4, 1, "No duplicate items found across receipts — upload more receipts for comparison!", color=C_MUTED)
+        ws_cmp.merge_cells("A4:D4")
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return buf.getvalue()
+
+
+# ─────────────────────────────────────────────
+# MAIN PIPELINE
+# ─────────────────────────────────────────────
+
+def process_image(image_source, ocr_engine, engine_type):
+    """Full pipeline: detect → OCR → parse → display → collect for export."""
+    # Load image
+    if hasattr(image_source, 'read'):
+        image_source.seek(0)
+        data = image_source.read()
+    else:
+        data = image_source
+
+    img_array = np.frombuffer(data, dtype=np.uint8)
+    img_cv = cv2.imdecode(img_array, cv2.IMREAD_COLOR)
+    if img_cv is None:
+        st.error("Could not read image. Please try a different file.")
+        return []
+
+    img_rgb = cv2.cvtColor(img_cv, cv2.COLOR_BGR2RGB)
+    image_pil = Image.fromarray(img_rgb)
+
+    # Detect receipt regions
+    with st.spinner("🔍 Detecting receipts..."):
+        crops = detect_receipts_contour(image_pil)
+
+    st.markdown(f"""
+    <div class="stat-row">
+        <div class="stat-pill"><span class="val">{len(crops)}</span><span class="lbl">Receipt(s) Found</span></div>
+        <div class="stat-pill"><span class="val">{engine_type.upper()}</span><span class="lbl">OCR Engine</span></div>
+        <div class="stat-pill"><span class="val">{image_pil.width}×{image_pil.height}</span><span class="lbl">Resolution</span></div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    all_receipts = []
+    progress = st.progress(0, text="Starting OCR...")
+
+    for i, crop in enumerate(crops):
+        progress.progress((i) / len(crops), text=f"Reading receipt {i+1} of {len(crops)}...")
+
+        # Run OCR
+        if ocr_engine is None:
+            st.error("No OCR engine available. Please install PaddleOCR or EasyOCR.")
+            return []
+
+        ocr_lines = run_ocr(crop, ocr_engine, engine_type)
+        parsed = parse_receipt_lines(ocr_lines)
+        parsed["crop"] = crop
+        all_receipts.append(parsed)
+
+        # ── Receipt Card
+        store = parsed["store_name"]
+        date = parsed["date"]
+        items = parsed["items"]
+        total = parsed["total"]
+
+        st.markdown(f"""
+        <div class="receipt-card">
+            <div class="receipt-number">Receipt {i+1} of {len(crops)}</div>
+            <div class="receipt-title">{store}</div>
+            <div class="receipt-meta">📅 {date}</div>
+        """, unsafe_allow_html=True)
+
+        col_img, col_data = st.columns([1, 2], gap="large")
+
+        with col_img:
+            st.image(crop, use_column_width=True, caption=f"Receipt {i+1}")
+
+        with col_data:
+            if items:
+                rows_html = ""
+                for item in items:
+                    rows_html += f'<tr><td>{item["name"]}</td><td class="price">${item["price"]:.2f}</td></tr>'
+                if total:
+                    rows_html += f'<tr class="total-row"><td>TOTAL</td><td class="price">${total:.2f}</td></tr>'
+
+                st.markdown(f"""
+                <table class="items-table">
+                  <thead><tr><th>Item</th><th style="text-align:right">Price</th></tr></thead>
+                  <tbody>{rows_html}</tbody>
+                </table>
+                """, unsafe_allow_html=True)
+            else:
+                st.markdown('<div class="tip-box">⚠️ No line items detected. The OCR may need better image quality — try better lighting or a closer shot.</div>', unsafe_allow_html=True)
+
+            # Save image button
+            buf = io.BytesIO()
+            crop.save(buf, format="JPEG", quality=92)
+
+            clean_store = re.sub(r'[^a-zA-Z0-9]', '', store)
+            clean_date = re.sub(r'[^0-9\-]', '', date).replace("/", "-")
+            filename = f"{clean_date}_{clean_store}_{i+1}.jpg"
+
+            st.download_button(
+                label="💾 Save Receipt Image",
+                data=buf.getvalue(),
+                file_name=filename,
+                mime="image/jpeg",
+                key=f"img_dl_{i}",
+            )
+
+        st.markdown("</div>", unsafe_allow_html=True)
+
+        with st.expander(f"🔎 Raw OCR Text — Receipt {i+1}", expanded=False):
+            st.code("\n".join(parsed["raw_text"]), language=None)
+
+    progress.progress(1.0, text="✅ All receipts processed!")
+    return all_receipts
+
+
+# ─────────────────────────────────────────────
+# UI — HEADER
+# ─────────────────────────────────────────────
+st.markdown("""
+<div class="hero" role="banner">
+    <div class="hero-badge">FIN4901 · FinTech Project</div>
+    <div class="hero-title">ReceiptIQ</div>
+    <p class="hero-sub">Intelligent receipt scanning · OCR extraction · Price analysis · Excel export</p>
+</div>
+""", unsafe_allow_html=True)
+
+# ─────────────────────────────────────────────
+# LOAD MODELS
+# ─────────────────────────────────────────────
+with st.spinner("Loading OCR engine..."):
+    ocr_engine, engine_type = load_ocr()
+
+if ocr_engine is None:
+    st.error("""
+    ⚠️ No OCR engine found. Please install one:
+    
+    **Option A (Recommended):** `pip install paddleocr paddlepaddle`
+    **Option B (Fallback):** `pip install easyocr`
+    """)
+    st.stop()
+
+st.markdown(f'<div style="margin-bottom:1rem; font-size:0.78rem; color:#6b7280;">OCR Engine: <span style="color:#00d4aa;">{engine_type.upper()}</span> · Ready</div>', unsafe_allow_html=True)
+
+# ─────────────────────────────────────────────
+# INPUT TABS
+# ─────────────────────────────────────────────
+tab_cam, tab_upload = st.tabs(["📷  Camera", "📁  Upload File"])
+
+session_receipts = st.session_state.get("all_receipts", [])
+
+with tab_cam:
+    st.markdown("""
+    <div class="tip-box">
+        <strong>Tips for best results:</strong><br>
+        · Lay receipts flat on a dark, non-reflective surface<br>
+        · Ensure good, even lighting — avoid glare<br>
+        · Hold the camera steady and as parallel to the receipt as possible<br>
+        · Capture one or multiple receipts in a single frame
+    </div>
+    """, unsafe_allow_html=True)
+
+    cam_img = st.camera_input(
+        "Point camera at receipt(s) and capture",
+        label_visibility="collapsed",
+        key="camera_input"
+    )
+
+    if cam_img is not None:
+        results = process_image(cam_img, ocr_engine, engine_type)
+        if results:
+            st.session_state["all_receipts"] = session_receipts + results
+            session_receipts = st.session_state["all_receipts"]
+
+with tab_upload:
+    st.markdown("""
+    <div class="tip-box">
+        <strong>Supported formats:</strong> JPG, JPEG, PNG<br>
+        You can upload an image containing one or multiple receipts.
+    </div>
+    """, unsafe_allow_html=True)
+
+    uploaded = st.file_uploader(
+        "Drop receipt image here",
+        type=["jpg", "jpeg", "png"],
+        label_visibility="collapsed",
+        key="file_upload"
+    )
+
+    if uploaded is not None:
+        results = process_image(uploaded, ocr_engine, engine_type)
+        if results:
+            st.session_state["all_receipts"] = session_receipts + results
+            session_receipts = st.session_state["all_receipts"]
+
+# ─────────────────────────────────────────────
+# ANALYSIS + EXPORT SECTION
+# ─────────────────────────────────────────────
+if session_receipts:
+    st.markdown("---")
+    st.markdown("""
+    <div style="font-family:'Syne',sans-serif; font-size:1.4rem; font-weight:700; color:#e8eaf0; margin-bottom:1rem;">
+        📊 Analysis & Export
+    </div>
+    """, unsafe_allow_html=True)
+
+    # Stats
+    total_items = sum(len(r["items"]) for r in session_receipts)
+    grand_total = sum(r["total"] for r in session_receipts if isinstance(r.get("total"), (int, float)))
+
+    st.markdown(f"""
+    <div class="stat-row">
+        <div class="stat-pill"><span class="val">{len(session_receipts)}</span><span class="lbl">Receipts</span></div>
+        <div class="stat-pill"><span class="val">{total_items}</span><span class="lbl">Line Items</span></div>
+        <div class="stat-pill"><span class="val">${grand_total:.2f}</span><span class="lbl">Grand Total</span></div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    # Price comparison
+    item_map = {}
+    for rd in session_receipts:
+        for item in rd["items"]:
+            key = item["name"].lower().strip()
+            if key not in item_map:
+                item_map[key] = []
+            item_map[key].append({"store": rd["store_name"], "price": item["price"]})
+
+    duplicates = {k: v for k, v in item_map.items() if len(v) > 1}
+
+    if duplicates:
+        st.markdown("""
+        <div class="card">
+            <div class="analysis-header">🏷️ Best Prices Found</div>
+        """, unsafe_allow_html=True)
+
+        for item_name, entries in duplicates.items():
+            best_price = min(e["price"] for e in entries)
+            best_store = next(e["store"] for e in entries if e["price"] == best_price)
+            st.markdown(f"""
+            <div class="best-price-row">
+                <div>
+                    <div class="item-name">{item_name.title()}</div>
+                    <div class="best-store">Best at: {best_store}</div>
+                </div>
+                <div class="price">${best_price:.2f}</div>
+            </div>
+            """, unsafe_allow_html=True)
+
+        st.markdown("</div>", unsafe_allow_html=True)
+    else:
+        st.markdown("""
+        <div class="tip-box">
+            ℹ️ <strong>Price comparison:</strong> Process receipts from multiple stores to see best-price comparisons for shared items.
+        </div>
+        """, unsafe_allow_html=True)
+
+    # Excel Export
+    col_xl, col_clr = st.columns([2, 1])
+    with col_xl:
+        xl_bytes = build_excel(session_receipts)
+        ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        st.download_button(
+            label="📥 Download Excel Report (.xlsx)",
+            data=xl_bytes,
+            file_name=f"ReceiptIQ_Export_{ts}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            key="excel_download"
+        )
+    with col_clr:
+        if st.button("🗑️ Clear All Receipts"):
+            st.session_state["all_receipts"] = []
+            st.rerun()
+
+# ─────────────────────────────────────────────
+# FOOTER
+# ─────────────────────────────────────────────
+st.markdown("---")
+st.markdown("""
+<div style="display:flex; justify-content:space-between; align-items:center; font-size:0.75rem; color:#6b7280;">
+    <span>ReceiptIQ · FIN4901 FinTech Project</span>
+    <span>PaddleOCR · Streamlit · OpenCV</span>
+</div>
+""", unsafe_allow_html=True)
