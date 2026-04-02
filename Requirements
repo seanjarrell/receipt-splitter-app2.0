@@ -1,0 +1,10 @@
+streamlit
+paddleocr
+paddlepaddle
+easyocr
+opencv-python-headless
+numpy
+Pillow
+openpyxl
+ultralytics
+torch
